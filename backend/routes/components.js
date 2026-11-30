@@ -4,7 +4,11 @@ const supabase = require('../config/supabase');
 const router = express.Router();
 
 router.get('/', async (req, res) => {
-  const { data, error } = await supabase.from('components').select('*');
+  const { data, error } = await supabase
+    .from('components')
+    .select('*')
+    .order('name', { ascending: true });
+
   if (error) return res.status(400).json({ error: error.message });
   res.json(data);
 });
@@ -16,14 +20,18 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Name and category are required.' });
   }
 
+  const parsedQty = Math.max(0, Number(quantity) || 0);
+  const resolvedStatus =
+    status || (parsedQty > 0 ? 'Available' : 'Out of Stock');
+
   const { data, error } = await supabase
     .from('components')
     .insert([
       {
         name: name.trim(),
         category: category.trim(),
-        quantity: Number(quantity) || 0,
-        status: status || 'Available',
+        quantity: parsedQty,
+        status: resolvedStatus,
       },
     ])
     .select();
@@ -76,6 +84,27 @@ router.patch('/:id/stock', async (req, res) => {
 // Delete component (Admin Controls)
 router.delete('/:id', async (req, res) => {
   const { id } = req.params;
+
+  const { data: existingLogs, error: logCheckError } = await supabase
+    .from('borrow_logs')
+    .select('id, returned_at, status')
+    .eq('component_id', id);
+
+  if (logCheckError) {
+    return res.status(400).json({ error: logCheckError.message });
+  }
+
+  if (existingLogs && existingLogs.length > 0) {
+    const hasActiveBorrow = existingLogs.some(
+      (log) => !log.returned_at && log.status === 'Borrowed'
+    );
+
+    return res.status(400).json({
+      error: hasActiveBorrow
+        ? 'Cannot delete this component while units are actively borrowed.'
+        : 'Cannot delete this component because it has existing borrow/return history logs.',
+    });
+  }
 
   const { error } = await supabase.from('components').delete().eq('id', id);
 

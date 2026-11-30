@@ -1,22 +1,21 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { ShieldCheck, Search, Download, Plus, Trash2, Package,
-} from 'lucide-react';
-import { getComponents, getBorrowLogs, createComponent, deleteComponent, addComponentStock, exportBorrowLogsCsv,
+import { ShieldCheck, Search, Download } from 'lucide-react';
+import {
+  getComponents,
+  getBorrowLogs,
+  createComponent,
+  deleteComponent,
+  addComponent,
+  exportBorrowLogsCsv,
 } from '../services/api';
+import { isLostLog } from '../utils/logHelpers';
 import Navbar from '../components/Navbar';
 import TopWidgets from '../components/TopWidgets';
 import PageHeader from '../components/PageHeader';
 import BorrowStatus from '../components/BorrowStatus';
 import BorrowHistoryTable from '../components/BorrowHistoryTable';
-
-const PRESET_CATEGORIES = [
-  'Microcontrollers',
-  'Sensors',
-  'Actuators & Motors',
-  'Modules & Communication',
-  'Power & Passive',
-  'Displays',
-];
+import AddComponent from '../components/AddComponent';
+import InventoryTable from '../components/InventoryTable';
 
 export default function AdminControls({
   user,
@@ -28,19 +27,8 @@ export default function AdminControls({
   const [components, setComponents] = useState([]);
   const [borrowLogs, setBorrowLogs] = useState([]);
   const [loading, setLoading] = useState(false);
-
-  // Log filters
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-
-  // New component form state
-  const [name, setName] = useState('');
-  const [category, setCategory] = useState('');
-  const [customCategory, setCustomCategory] = useState('');
-  const [quantity, setQuantity] = useState(1);
-  const [submitting, setSubmitting] = useState(false);
-
-  const [stockInputs, setStockInputs] = useState({});
   const [updatingId, setUpdatingId] = useState(null);
 
   const fetchAdminData = async () => {
@@ -63,23 +51,17 @@ export default function AdminControls({
     fetchAdminData();
   }, []);
 
-  const activeBorrows = useMemo(
-    () => borrowLogs.filter((log) => !log.returned_at),
-    [borrowLogs]
-  );
-
-  const returnedBorrows = useMemo(
-    () => borrowLogs.filter((log) => Boolean(log.returned_at)),
-    [borrowLogs]
-  );
-
-  const damagedReturnsCount = useMemo(
-    () =>
-      returnedBorrows.filter(
-        (log) => String(log.return_quality || '').toLowerCase() === 'damaged'
-      ).length,
-    [returnedBorrows]
-  );
+  const stats = useMemo(() => {
+    const active = borrowLogs.filter((l) => !l.returned_at && !isLostLog(l));
+    const lost = borrowLogs.filter(isLostLog);
+    const returned = borrowLogs.filter(
+      (l) => Boolean(l.returned_at) && !isLostLog(l)
+    );
+    const damaged = borrowLogs.filter(
+      (l) => String(l.return_quality || '').toLowerCase() === 'damaged'
+    );
+    return { active, lost, returned, damaged };
+  }, [borrowLogs]);
 
   const adminWidgets = useMemo(
     () => [
@@ -93,133 +75,93 @@ export default function AdminControls({
       {
         id: 'all-active-borrows',
         label: 'All Active Borrows',
-        value: activeBorrows.length,
+        value: stats.active.length,
         subtext: 'Currently checked out',
         valueClassName: 'text-emerald-400',
       },
       {
         id: 'completed-returns',
         label: 'Completed Returns',
-        value: returnedBorrows.length,
-        subtext: 'Total returned records',
+        value: stats.returned.length,
+        subtext:
+          stats.lost.length > 0
+            ? `Returned (${stats.lost.length} lost)`
+            : 'Total returned records',
         valueClassName: 'text-white',
       },
       {
         id: 'damaged-returns',
         label: 'Damaged Returns',
-        value: damagedReturnsCount,
+        value: stats.damaged.length,
         subtext: 'Flagged during check-in',
         valueClassName: 'text-amber-400',
       },
     ],
-    [
-      components.length,
-      activeBorrows.length,
-      returnedBorrows.length,
-      damagedReturnsCount,
-    ]
+    [components.length, stats]
   );
 
   const filteredLogs = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
 
     return borrowLogs.filter((log) => {
-      const isReturned = Boolean(log.returned_at);
-      if (statusFilter === 'ACTIVE' && isReturned) return false;
+      const lost = isLostLog(log);
+      const isReturned = Boolean(log.returned_at) && !lost;
+      const isActive = !log.returned_at && !lost;
+
+      if (statusFilter === 'ACTIVE' && !isActive) return false;
       if (statusFilter === 'RETURNED' && !isReturned) return false;
+      if (statusFilter === 'LOST' && !lost) return false;
 
       if (!query) return true;
-
-      const borrower = String(log.borrower_name || '').toLowerCase();
-      const componentName = String(
-        log.components?.name || log.component_id || ''
-      ).toLowerCase();
-      const quality = String(log.return_quality || '').toLowerCase();
-
-      return (
-        borrower.includes(query) ||
-        componentName.includes(query) ||
-        quality.includes(query)
-      );
+      const statusText = lost ? 'lost' : isReturned ? 'returned' : 'borrowed';
+      return [
+        log.borrower_name,
+        log.components?.name || log.component_id,
+        log.return_quality,
+        statusText,
+      ]
+        .filter(Boolean)
+        .some((field) => String(field).toLowerCase().includes(query));
     });
   }, [borrowLogs, statusFilter, searchTerm]);
 
-  const handleAddComponent = async (e) => {
-    e.preventDefault();
-    const finalCategory =
-      category === 'OTHER' ? customCategory.trim() : category.trim();
-
-    if (!name.trim() || !finalCategory) return;
-
+  const runAction = async (fn, errorPrefix) => {
     try {
-      setSubmitting(true);
-      await createComponent({
-        name: name.trim(),
-        category: finalCategory,
-        quantity: Number(quantity) || 0,
-      });
-      setName('');
-      setCategory('');
-      setCustomCategory('');
-      setQuantity(1);
+      await fn();
       await fetchAdminData();
     } catch (err) {
-      alert(
-        'Error adding component: ' + (err.response?.data?.error || err.message)
-      );
-    } finally {
-      setSubmitting(false);
+      alert(`${errorPrefix}: ${err.response?.data?.error || err.message}`);
     }
   };
+
+  const handleAddComponent = (payload) =>
+    runAction(() => createComponent(payload), 'Error adding component');
 
   const handleAddStock = async (id, amount) => {
-    const addAmount = Number(amount);
-    if (!addAmount || addAmount <= 0) return;
-
-    try {
-      setUpdatingId(id);
-      await addComponentStock(id, addAmount);
-      setStockInputs((prev) => ({ ...prev, [id]: '' }));
-      await fetchAdminData();
-    } catch (err) {
-      alert(
-        'Error adding stock: ' + (err.response?.data?.error || err.message)
-      );
-    } finally {
-      setUpdatingId(null);
-    }
+    setUpdatingId(id);
+    await runAction(() => addComponent(id, amount), 'Error adding stock');
+    setUpdatingId(null);
   };
 
-  const handleDeleteComponent = async (id, compName) => {
+  const handleDeleteComponent = (id, compName) => {
     if (!window.confirm(`Delete "${compName}" from inventory?`)) return;
-
-    try {
-      await deleteComponent(id);
-      await fetchAdminData();
-    } catch (err) {
-      alert(
-        'Error deleting component: ' +
-          (err.response?.data?.error || err.message)
-      );
-    }
+    return runAction(() => deleteComponent(id), 'Error deleting component');
   };
 
   const handleExportCsv = async () => {
     try {
       const res = await exportBorrowLogsCsv();
-      const blob = new Blob([res.data], { type: 'text/csv;charset=utf-8;' });
-      const url = window.URL.createObjectURL(blob);
+      const url = window.URL.createObjectURL(
+        new Blob([res.data], { type: 'text/csv;charset=utf-8;' })
+      );
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', 'borrow_logs_export.csv');
-      document.body.appendChild(link);
+      link.download = 'borrow_logs_export.csv';
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      alert(
-        'Failed to export CSV: ' + (err.response?.data?.error || err.message)
-      );
+      alert(`Failed to export CSV: ${err.response?.data?.error || err.message}`);
     }
   };
 
@@ -233,11 +175,7 @@ export default function AdminControls({
       activeSection="admin-controls"
       onNavigate={(target, sectionId) => {
         if (target === 'admin' || target === 'admin-controls') return;
-        if (onNavigate) {
-          onNavigate(target, sectionId);
-        } else if (onBackToDashboard) {
-          onBackToDashboard();
-        }
+        onNavigate ? onNavigate(target, sectionId) : onBackToDashboard?.();
       }}
     >
       <div className="max-w-7xl mx-auto space-y-6 text-neutral-100">
@@ -271,198 +209,16 @@ export default function AdminControls({
           <>
             <TopWidgets items={adminWidgets} columns={4} />
 
-            {/* Inventory Management Section */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <form
-                onSubmit={handleAddComponent}
-                className="lg:col-span-4 bg-[#1c1c1c] p-5 rounded-lg border border-neutral-800 shadow-lg space-y-3"
-              >
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Plus size={16} className="text-emerald-400" /> Add Hardware
-                  Component
-                </h3>
-                <div>
-                  <label className="block text-xs uppercase text-neutral-400 mb-1">
-                    Component Name
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Arduino Uno R3"
-                    className="w-full px-3 py-2 bg-[#141414] border border-neutral-700 rounded text-sm text-neutral-100 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs uppercase text-neutral-400 mb-1">
-                    Category
-                  </label>
-                  <select
-                    required
-                    value={category}
-                    onChange={(e) => {
-                      setCategory(e.target.value);
-                      if (e.target.value !== 'OTHER') {
-                        setCustomCategory('');
-                      }
-                    }}
-                    className="w-full px-3 py-2 bg-[#141414] border border-neutral-700 rounded text-sm text-neutral-100 focus:outline-none focus:border-emerald-500"
-                  >
-                    <option value="" disabled>
-                      Select a category...
-                    </option>
-                    {PRESET_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                    <option value="OTHER">Other (Custom)...</option>
-                  </select>
-
-                  {category === 'OTHER' && (
-                    <input
-                      type="text"
-                      required
-                      value={customCategory}
-                      onChange={(e) => setCustomCategory(e.target.value)}
-                      placeholder="Enter custom category name"
-                      className="mt-2 w-full px-3 py-2 bg-[#141414] border border-neutral-700 rounded text-sm text-neutral-100 focus:outline-none focus:border-emerald-500"
-                    />
-                  )}
-                </div>
-                <div>
-                  <label className="block text-xs uppercase text-neutral-400 mb-1">
-                    Initial Stock Quantity
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={quantity}
-                    onChange={(e) => setQuantity(e.target.value)}
-                    className="w-full px-3 py-2 bg-[#141414] border border-neutral-700 rounded text-sm text-neutral-100 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-2 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold disabled:opacity-60 transition"
-                >
-                  {submitting ? 'Saving...' : 'Add to Inventory'}
-                </button>
-              </form>
-
-              <div className="lg:col-span-8 bg-[#1c1c1c] p-5 rounded-lg border border-neutral-800 shadow-lg">
-                <h3 className="text-base font-bold text-white flex items-center gap-2 mb-3">
-                  <Package size={16} className="text-emerald-400" /> Current
-                  Inventory ({components.length})
-                </h3>
-                {components.length === 0 ? (
-                  <p className="text-xs text-neutral-400">
-                    No components registered yet.
-                  </p>
-                ) : (
-                  <div className="overflow-x-auto max-h-72">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-neutral-800 bg-[#141414] text-neutral-300 uppercase">
-                          <th className="p-2.5">Name</th>
-                          <th className="p-2.5">Category</th>
-                          <th className="p-2.5">Available Stock</th>
-                          <th className="p-2.5">Add Stock</th>
-                          <th className="p-2.5 text-right">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-neutral-800/80">
-                        {components.map((comp) => {
-                          const isUpdating = updatingId === comp.id;
-                          return (
-                            <tr
-                              key={comp.id}
-                              className="hover:bg-neutral-800/30 transition"
-                            >
-                              <td className="p-2.5 font-semibold text-neutral-100">
-                                {comp.name}
-                              </td>
-                              <td className="p-2.5 text-neutral-400">
-                                {comp.category || 'Uncategorized'}
-                              </td>
-                              <td className="p-2.5 font-semibold text-emerald-400">
-                                {comp.quantity}
-                              </td>
-                              <td className="p-2.5">
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={isUpdating}
-                                    onClick={() => handleAddStock(comp.id, 1)}
-                                    className="px-2 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 font-semibold disabled:opacity-50 transition"
-                                  >
-                                    +1
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={isUpdating}
-                                    onClick={() => handleAddStock(comp.id, 5)}
-                                    className="px-2 py-1 rounded bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-700/60 font-semibold disabled:opacity-50 transition"
-                                  >
-                                    +5
-                                  </button>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    placeholder="+Qty"
-                                    value={stockInputs[comp.id] || ''}
-                                    onChange={(e) =>
-                                      setStockInputs((prev) => ({
-                                        ...prev,
-                                        [comp.id]: e.target.value,
-                                      }))
-                                    }
-                                    className="w-16 px-2 py-1 bg-[#141414] border border-neutral-700 rounded text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-emerald-500"
-                                  />
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      isUpdating ||
-                                      !Number(stockInputs[comp.id]) ||
-                                      Number(stockInputs[comp.id]) <= 0
-                                    }
-                                    onClick={() =>
-                                      handleAddStock(
-                                        comp.id,
-                                        stockInputs[comp.id]
-                                      )
-                                    }
-                                    className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-40 transition"
-                                  >
-                                    Add
-                                  </button>
-                                </div>
-                              </td>
-                              <td className="p-2.5 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    handleDeleteComponent(comp.id, comp.name)
-                                  }
-                                  className="px-2 py-1 rounded bg-red-950/60 hover:bg-red-900/70 text-red-300 border border-red-800/60 inline-flex items-center gap-1 transition"
-                                >
-                                  <Trash2 size={12} /> Delete
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
+              <AddComponent onCreated={handleAddComponent} />
+              <InventoryTable
+                components={components}
+                updatingId={updatingId}
+                onAddStock={handleAddStock}
+                onDelete={handleDeleteComponent}
+              />
             </div>
 
-            {/* All Borrowers Activity Table */}
             <div className="bg-[#1c1c1c] p-6 rounded-lg border border-neutral-800 shadow-lg space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-base font-bold text-white">
@@ -478,6 +234,7 @@ export default function AdminControls({
                     <option value="ALL">All Statuses</option>
                     <option value="ACTIVE">Borrowed (Active)</option>
                     <option value="RETURNED">Returned</option>
+                    <option value="LOST">Lost</option>
                   </select>
 
                   <div className="relative">
@@ -505,7 +262,12 @@ export default function AdminControls({
                 showCategory={false}
                 showReturnQuality={true}
                 renderStatus={(log) => (
-                  <BorrowStatus returnedAt={log.returned_at} size="sm" />
+                  <BorrowStatus
+                    returnedAt={log.returned_at}
+                    status={log.status}
+                    returnQuality={log.return_quality}
+                    size="sm"
+                  />
                 )}
               />
             </div>

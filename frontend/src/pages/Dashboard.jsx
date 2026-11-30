@@ -12,6 +12,9 @@ import BorrowHistory from './BorrowHistory';
 import AdminControls from './AdminControls';
 import StockCategory from '../components/StockCategory';
 
+const isLostLog = (log) =>
+  log.status === 'Lost' || log.return_quality === 'Lost';
+
 export default function Dashboard({ user, onLogout }) {
   const isAdmin = (user?.role || '').toLowerCase() === 'admin';
 
@@ -62,7 +65,7 @@ export default function Dashboard({ user, onLogout }) {
     });
   }, [borrowLogs, user]);
 
-  // Admins see all borrowers' logs (Student Test 1, Student Test 2, etc.); students see their own
+  // Admins see all borrowers' logs; students see their own
   const scopedBorrowLogs = useMemo(
     () => (isAdmin ? borrowLogs : visibleBorrowLogs),
     [isAdmin, borrowLogs, visibleBorrowLogs]
@@ -73,17 +76,35 @@ export default function Dashboard({ user, onLogout }) {
   }, [isAdmin, scopedBorrowLogs]);
 
   const activeBorrows = useMemo(
-    () => scopedBorrowLogs.filter((log) => !log.returned_at),
+    () => scopedBorrowLogs.filter((log) => !log.returned_at && !isLostLog(log)),
     [scopedBorrowLogs]
   );
+
+  const lostBorrows = useMemo(
+    () => scopedBorrowLogs.filter((log) => isLostLog(log)),
+    [scopedBorrowLogs]
+  );
+
   const returnedBorrows = useMemo(
-    () => scopedBorrowLogs.filter((log) => Boolean(log.returned_at)),
+    () =>
+      scopedBorrowLogs.filter(
+        (log) => Boolean(log.returned_at) && !isLostLog(log)
+      ),
     [scopedBorrowLogs]
   );
+
   const totalStock = useMemo(
     () =>
       components.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0),
     [components]
+  );
+
+  const quickStats = useMemo(
+    () => ({
+      activeCount: activeBorrows.length,
+      lostCount: lostBorrows.length,
+    }),
+    [activeBorrows.length, lostBorrows.length]
   );
 
   const dashboardWidgets = useMemo(
@@ -106,7 +127,10 @@ export default function Dashboard({ user, onLogout }) {
         id: 'returned-items',
         label: isAdmin ? 'Returned Items' : 'Your Returned Items',
         value: returnedBorrows.length,
-        subtext: 'Completed returns',
+        subtext:
+          lostBorrows.length > 0
+            ? `Completed returns (${lostBorrows.length} lost)`
+            : 'Completed returns',
         valueClassName: 'text-white',
       },
       {
@@ -123,6 +147,7 @@ export default function Dashboard({ user, onLogout }) {
       isAdmin,
       activeBorrows.length,
       returnedBorrows.length,
+      lostBorrows.length,
       scopedBorrowLogs.length,
     ]
   );
@@ -222,17 +247,14 @@ export default function Dashboard({ user, onLogout }) {
       isAdmin={isAdmin}
       studentSection={studentSection}
       onSelectStudentSection={setStudentSection}
-      activeBorrowsCount={activeBorrows.length}
+      quickStats={quickStats}
       onLogout={onLogout}
       activePage="dashboard"
       activeSection={studentSection}
       onNavigate={handleNavigate}
     >
       <div className="max-w-7xl mx-auto space-y-6 text-neutral-100">
-        <div
-          className="animate-card-in"
-          style={{ animationDelay: '0ms' }}
-        >
+        <div className="animate-card-in" style={{ animationDelay: '0ms' }}>
           <PageHeader
             icon={LayoutDashboard}
             title={isAdmin ? 'Admin Dashboard' : 'Dashboard Overview'}
@@ -247,10 +269,7 @@ export default function Dashboard({ user, onLogout }) {
           />
         </div>
 
-        <div
-          className="animate-card-in"
-          style={{ animationDelay: '60ms' }}
-        >
+        <div className="animate-card-in" style={{ animationDelay: '60ms' }}>
           <TopWidgets items={dashboardWidgets} columns={4} />
         </div>
 
@@ -270,10 +289,7 @@ export default function Dashboard({ user, onLogout }) {
           </div>
         </div>
 
-        <div
-          className="animate-card-in"
-          style={{ animationDelay: '210ms' }}
-        >
+        <div className="animate-card-in" style={{ animationDelay: '210ms' }}>
           <RecentBorrow
             logs={recentActivityLogs}
             isAdmin={isAdmin}

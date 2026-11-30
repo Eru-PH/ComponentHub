@@ -60,7 +60,12 @@ export default function RecentBorrow({
                     </div>
                   </td>
                   <td className="py-2.5 px-2">
-                    <BorrowStatus returnedAt={log.returned_at} size="xs" />
+                    <BorrowStatus
+                      returnedAt={log.returned_at}
+                      status={log.status}
+                      returnQuality={log.return_quality}
+                      size="xs"
+                    />
                   </td>
                   <td className="py-2.5 pl-2 pr-6 text-center font-semibold text-neutral-100 tabular-nums">
                     {log.quantity_borrowed}
