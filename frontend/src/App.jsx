@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { Cpu, ClipboardCheck, ShieldCheck } from 'lucide-react';
-import ComponentHubLogo from './assets/ComponentHubLogo.png';
 import Dashboard from './pages/Dashboard';
 import Login from './pages/Login';
 import SignUp from './pages/SignUp';
@@ -109,39 +108,22 @@ export default function App() {
             }}
           />
 
-          <div className="relative z-10 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 text-white">
-              <img
-                src={ComponentHubLogo}
-                alt="ComponentHub Logo"
-                className="w-8 h-8 object-contain rounded-md"
-              />
-              <span className="text-lg font-bold tracking-tight">
-                ComponentHub
-              </span>
-            </div>
-
-            <span className="text-xs font-medium px-3 py-1.5 rounded-full bg-white/10 text-neutral-200 border border-white/10 backdrop-blur-sm">
-              Lab Inventory Portal
-            </span>
-          </div>
-
           {/* Animated Icon + Copy per Slide */}
           <div
             key={activeSlide}
-            className="animate-slide-swap relative z-10 flex-1 flex flex-col justify-between my-4"
+            className="animate-slide-swap relative z-10 flex-1 flex flex-col justify-center items-center my-2"
           >
-            <div className="my-auto py-6 flex justify-center">
+            <div className="py-5 flex justify-center">
               <div className="animate-hub-float w-24 h-24 rounded-2xl bg-emerald-500/10 border border-emerald-400/25 flex items-center justify-center shadow-inner shadow-emerald-500/10">
                 <SlideIcon size={42} className="text-emerald-400" />
               </div>
             </div>
 
-            <div className="text-center space-y-2">
-              <h2 className="text-xl sm:text-2xl font-semibold text-white whitespace-pre-line leading-snug">
+            <div className="text-center space-y-2 mt-2">
+              <h2 className="font-brand text-xl sm:text-2xl font-bold text-white whitespace-pre-line leading-snug">
                 {currentSlide.title}
               </h2>
-              <p className="text-xs sm:text-sm text-neutral-300/80 max-w-sm mx-auto">
+              <p className="text-xs sm:text-sm text-neutral-300/80 max-w-sm mx-auto leading-relaxed">
                 {currentSlide.subtitle}
               </p>
             </div>

@@ -20,6 +20,7 @@ import InventoryTable from '../components/InventoryTable';
 export default function AdminControls({
   user,
   isAdmin,
+  quickStats = null,
   onLogout,
   onNavigate,
   onBackToDashboard,
@@ -62,6 +63,16 @@ export default function AdminControls({
     );
     return { active, lost, returned, damaged };
   }, [borrowLogs]);
+
+  const liveQuickStats = useMemo(() => {
+    if (loading && borrowLogs.length === 0 && quickStats) {
+      return quickStats;
+    }
+    return {
+      activeCount: stats.active.length,
+      lostCount: stats.lost.length,
+    };
+  }, [loading, borrowLogs.length, quickStats, stats.active.length, stats.lost.length]);
 
   const adminWidgets = useMemo(
     () => [
@@ -169,7 +180,7 @@ export default function AdminControls({
     <Navbar
       user={user}
       isAdmin={isAdmin}
-      showingAdminView={isAdmin}
+      quickStats={liveQuickStats}
       onLogout={onLogout}
       activePage="admin"
       activeSection="admin-controls"

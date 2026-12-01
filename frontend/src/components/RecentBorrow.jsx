@@ -7,17 +7,27 @@ export default function RecentBorrow({
   loading = false,
 }) {
   return (
-    <div className="bg-[#1c1c1c] p-5 rounded-lg shadow-lg border border-neutral-800 h-full">
-      <h2 className="text-base font-bold text-white">
-        {isAdmin
-          ? 'Recent Student Borrow Activity'
-          : 'Your Recent Borrow Activity'}
-      </h2>
-      <p className="text-xs text-neutral-400 mb-4">
-        {isAdmin
-          ? 'All checkouts and returns across students'
-          : 'Your latest checkouts and returns'}
-      </p>
+    <div className="bg-[#1c1c1c] p-5 rounded-lg shadow-lg border border-neutral-800 h-full flex flex-col">
+      <div className="flex items-start justify-between gap-2 mb-4">
+        <div>
+          <h2 className="text-base font-bold text-white">
+            {isAdmin
+              ? 'Recent Student Borrow Activity'
+              : 'Your Recent Borrow Activity'}
+          </h2>
+          <p className="text-xs text-neutral-400">
+            {isAdmin
+              ? 'All checkouts and returns across students'
+              : 'Your latest checkouts and returns'}
+          </p>
+        </div>
+
+        {logs.length > 0 && (
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 tabular-nums shrink-0">
+            {logs.length} {logs.length === 1 ? 'entry' : 'entries'}
+          </span>
+        )}
+      </div>
 
       {loading && logs.length === 0 ? (
         <p className="text-xs text-neutral-500">Loading recent activity...</p>
@@ -28,24 +38,24 @@ export default function RecentBorrow({
             : 'No borrow logs recorded for your account yet.'}
         </p>
       ) : (
-        <div className="overflow-x-auto max-h-64">
+        <div className="overflow-auto max-h-72 rounded border border-neutral-800/70">
           <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-neutral-800 text-[11px] uppercase text-neutral-400">
-                <th className="py-2 pr-2">Log</th>
+            <thead className="sticky top-0 z-10 bg-[#141414] border-b border-neutral-800 text-[11px] uppercase text-neutral-400">
+              <tr>
+                <th className="py-2 px-3">Log</th>
                 <th className="py-2 px-2">Borrower &amp; Item</th>
                 <th className="py-2 px-2">Status</th>
-                <th className="py-2 pl-2 pr-6 text-center">Qty</th>
-                <th className="py-2 pl-4">Returned At</th>
+                <th className="py-2 px-3 text-center">Qty</th>
+                <th className="py-2 px-3">Returned At</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-800/80">
+            <tbody className="divide-y divide-neutral-800/80 bg-[#1c1c1c]">
               {logs.map((log) => (
                 <tr
                   key={log.id}
-                  className="hover:bg-neutral-800/30 transition"
+                  className="hover:bg-neutral-800/35 transition"
                 >
-                  <td className="py-2.5 pr-2 font-mono text-neutral-500">
+                  <td className="py-2.5 px-3 font-mono text-neutral-500 whitespace-nowrap">
                     #{String(log.id).slice(0, 6)}
                   </td>
                   <td className="py-2.5 px-2">
@@ -59,7 +69,7 @@ export default function RecentBorrow({
                         : ''}
                     </div>
                   </td>
-                  <td className="py-2.5 px-2">
+                  <td className="py-2.5 px-2 whitespace-nowrap">
                     <BorrowStatus
                       returnedAt={log.returned_at}
                       status={log.status}
@@ -67,10 +77,10 @@ export default function RecentBorrow({
                       size="xs"
                     />
                   </td>
-                  <td className="py-2.5 pl-2 pr-6 text-center font-semibold text-neutral-100 tabular-nums">
+                  <td className="py-2.5 px-3 text-center font-semibold text-neutral-100 tabular-nums whitespace-nowrap">
                     {log.quantity_borrowed}
                   </td>
-                  <td className="py-2.5 pl-4 text-neutral-400">
+                  <td className="py-2.5 px-3 text-neutral-400 whitespace-nowrap">
                     {log.returned_at
                       ? new Date(log.returned_at).toLocaleString()
                       : '—'}

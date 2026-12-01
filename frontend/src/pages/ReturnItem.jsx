@@ -10,6 +10,7 @@ const RETURN_QUALITIES = ['Good', 'Fair', 'Damaged', 'Lost'];
 export default function ReturnItem({
   user,
   isAdmin,
+  quickStats = null,
   onLogout,
   onNavigate,
   onBackToDashboard,
@@ -37,7 +38,6 @@ export default function ReturnItem({
     fetchLogs();
   }, []);
 
-  // Strictly show only the logged-in student's unreturned logs (all active logs for admins)
   const unreturnedLogs = useMemo(() => {
     const active = borrowLogs.filter((log) => !log.returned_at);
 
@@ -64,7 +64,6 @@ export default function ReturnItem({
     });
   }, [borrowLogs, isAdmin, user]);
 
-  // Dropdown options built from the components present in active borrowed logs
   const borrowedComponentOptions = useMemo(() => {
     const map = new Map();
 
@@ -91,7 +90,6 @@ export default function ReturnItem({
     return Array.from(map.values());
   }, [unreturnedLogs]);
 
-  // Reset component dropdown if that component no longer has active borrows
   useEffect(() => {
     if (
       selectedComponentFilter !== 'ALL' &&
@@ -199,6 +197,7 @@ export default function ReturnItem({
     <Navbar
       user={user}
       isAdmin={isAdmin}
+      quickStats={quickStats}
       onLogout={onLogout}
       activePage="return"
       activeSection="return"

@@ -19,6 +19,7 @@ const getLogState = (log) => {
 export default function BorrowHistory({
   user,
   isAdmin,
+  quickStats = null,
   onLogout,
   onNavigate,
   onBackToDashboard,
@@ -98,11 +99,6 @@ export default function BorrowHistory({
     });
   }, [scopedBorrowLogs, searchQuery, statusFilter]);
 
-  const activeBorrowsCount = useMemo(
-    () => scopedBorrowLogs.filter((log) => getLogState(log) === 'borrowed').length,
-    [scopedBorrowLogs]
-  );
-
   const statusCounts = useMemo(() => {
     let borrowed = 0;
     let returned = 0;
@@ -123,6 +119,16 @@ export default function BorrowHistory({
     };
   }, [scopedBorrowLogs]);
 
+  const liveQuickStats = useMemo(() => {
+    if (loading && borrowLogs.length === 0 && quickStats) {
+      return quickStats;
+    }
+    return {
+      activeCount: statusCounts.borrowed,
+      lostCount: statusCounts.lost,
+    };
+  }, [loading, borrowLogs.length, quickStats, statusCounts]);
+
   const filterOptions = [
     { id: 'all', label: 'All', count: statusCounts.all },
     { id: 'borrowed', label: 'Borrowed', count: statusCounts.borrowed },
@@ -137,7 +143,7 @@ export default function BorrowHistory({
     <Navbar
       user={user}
       isAdmin={isAdmin}
-      activeBorrowsCount={activeBorrowsCount}
+      quickStats={liveQuickStats}
       onLogout={onLogout}
       activePage="history"
       activeSection="borrow-history"

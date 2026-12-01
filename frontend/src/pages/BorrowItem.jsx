@@ -7,6 +7,7 @@ import PageHeader from '../components/PageHeader';
 export default function BorrowItem({
   user,
   isAdmin,
+  quickStats = null,
   onLogout,
   onNavigate,
   onBackToDashboard,
@@ -171,6 +172,7 @@ export default function BorrowItem({
     <Navbar
       user={user}
       isAdmin={isAdmin}
+      quickStats={quickStats}
       onLogout={onLogout}
       activePage="borrowitem"
       activeSection="borrow-catalog"

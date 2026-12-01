@@ -37,21 +37,28 @@ export default function Login({ onAuthSuccess, onSwitchToSignUp }) {
 
   return (
     <div className="w-full max-w-md mx-auto">
-      <div className="flex items-center gap-2.5 mb-2">
-        <img
-          src={ComponentHubLogo}
-          alt="ComponentHub Logo"
-          className="w-7 h-7 object-contain rounded-md"
-        />
-        <span className="text-sm font-semibold tracking-wide text-emerald-400">
-          ComponentHub
-        </span>
+      <div className="flex items-center gap-3 mb-5">
+        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center shadow-inner shrink-0">
+          <img
+            src={ComponentHubLogo}
+            alt="ComponentHub Logo"
+            className="w-6 h-6 object-contain"
+          />
+        </div>
+        <div className="leading-none">
+          <span className="font-brand text-xl font-bold tracking-tight text-white">
+            Component<span className="text-emerald-400">Hub</span>
+          </span>
+          <p className="text-[10px] font-mono uppercase tracking-[0.18em] text-neutral-500 mt-1">
+            Lab Inventory Portal
+          </p>
+        </div>
       </div>
 
       <h1 className="text-3xl font-bold text-white tracking-tight">
         Welcome back
       </h1>
-      <p className="text-sm text-neutral-400 mt-2 mb-7">
+      <p className="text-sm text-neutral-400 mt-2 mb-6">
         Sign in to access your borrowing and inventory portal.
       </p>
 
