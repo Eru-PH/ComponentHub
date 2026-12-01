@@ -7,64 +7,104 @@ const ALLOWED_RETURN_QUALITIES = ['Good', 'Fair', 'Damaged', 'Lost'];
 
 // Borrow Item (Check-out)
 router.post('/borrow', async (req, res) => {
-  const { component_id, borrower_name, quantity_borrowed } = req.body;
-  const qtyToBorrow = Number(quantity_borrowed) || 0;
+  const { component_id, borrower_name, quantity_borrowed, user_id } = req.body;
+  const qtyToBorrow = Number(quantity_borrowed);
 
-  if (!component_id || !borrower_name || qtyToBorrow <= 0) {
+  if (
+    !component_id ||
+    !borrower_name ||
+    !String(borrower_name).trim() ||
+    !Number.isInteger(qtyToBorrow) ||
+    qtyToBorrow <= 0
+  ) {
     return res.status(400).json({
       error:
-        'component_id, borrower_name, and a positive quantity_borrowed are required.',
+        'component_id, borrower_name, and a positive integer quantity_borrowed are required.',
     });
   }
 
-  const { data: comp, error: compError } = await supabase
-    .from('components')
-    .select('quantity, status')
-    .eq('id', component_id)
-    .single();
+  try {
+    const { data: comp, error: compError } = await supabase
+      .from('components')
+      .select('id, quantity, status')
+      .eq('id', component_id)
+      .single();
 
-  if (compError || !comp) {
-    return res.status(404).json({ error: 'Component not found' });
+    if (compError || !comp) {
+      return res.status(404).json({ error: 'Component not found' });
+    }
+
+    if (String(comp.status || '').toLowerCase() === 'destroyed') {
+      return res.status(400).json({
+        error: 'Component is marked as destroyed and cannot be borrowed.',
+      });
+    }
+
+    const currentQty = Number(comp.quantity) || 0;
+    if (currentQty < qtyToBorrow) {
+      return res
+        .status(400)
+        .json({ error: 'Not enough stock available to borrow.' });
+    }
+
+    const newQty = currentQty - qtyToBorrow;
+    const newStatus = newQty === 0 ? 'Borrowed Out' : 'Available';
+
+    const { data: updatedComp, error: updateCompError } = await supabase
+      .from('components')
+      .update({ quantity: newQty, status: newStatus })
+      .eq('id', component_id)
+      .gte('quantity', qtyToBorrow)
+      .select('id, quantity, status')
+      .single();
+
+    if (updateCompError || !updatedComp) {
+      return res.status(409).json({
+        error:
+          updateCompError?.message ||
+          'Stock changed during checkout. Please refresh and try again.',
+      });
+    }
+
+    const logPayload = {
+      component_id,
+      borrower_name: borrower_name.trim(),
+      quantity_borrowed: qtyToBorrow,
+      status: 'Borrowed',
+    };
+
+    if (user_id != null && user_id !== '') {
+      logPayload.user_id = user_id;
+    }
+
+    const { data: logData, error: logError } = await supabase
+      .from('borrow_logs')
+      .insert([logPayload])
+      .select();
+
+    if (logError || !logData || logData.length === 0) {
+      // Roll back component stock and status if creating the borrow log fails
+      await supabase
+        .from('components')
+        .update({ quantity: currentQty, status: comp.status || 'Available' })
+        .eq('id', component_id);
+
+      return res.status(400).json({
+        error:
+          logError?.message ||
+          'Failed to record borrow log. Stock has been restored.',
+      });
+    }
+
+    return res.status(201).json({
+      message: 'Component successfully checked out!',
+      log: logData[0],
+    });
+  } catch (err) {
+    return res.status(500).json({
+      error: err.message || 'Unexpected error during checkout.',
+    });
   }
-
-  if (Number(comp.quantity) < qtyToBorrow) {
-    return res
-      .status(400)
-      .json({ error: 'Not enough stock available to borrow.' });
-  }
-
-  const { data: logData, error: logError } = await supabase
-    .from('borrow_logs')
-    .insert([
-      {
-        component_id,
-        borrower_name: borrower_name.trim(),
-        quantity_borrowed: qtyToBorrow,
-        status: 'Borrowed',
-      },
-    ])
-    .select();
-
-  if (logError) {
-    return res.status(400).json({ error: logError.message });
-  }
-
-  const newQty = Number(comp.quantity) - qtyToBorrow;
-  const newStatus = newQty === 0 ? 'Borrowed Out' : 'Available';
-
-  const { error: updateCompError } = await supabase
-    .from('components')
-    .update({ quantity: newQty, status: newStatus })
-    .eq('id', component_id);
-
-  if (updateCompError) {
-    return res.status(400).json({ error: updateCompError.message });
-  }
-
-  res.status(201).json({
-    message: 'Component successfully checked out!',
-    log: logData[0],
-  });
 });
 
 // Return Item (Check-in) or Mark as Lost with return_quality
@@ -94,10 +134,26 @@ router.patch('/return/:logId', async (req, res) => {
       .json({ error: 'Item has already been returned or marked as lost.' });
   }
 
+  const { data: component, error: compError } = await supabase
+    .from('components')
+    .select('id, quantity, status')
+    .eq('id', log.component_id)
+    .single();
+
+  if (compError || !component) {
+    return res.status(404).json({ error: 'Component not found.' });
+  }
+
   const isLost = requestedQuality === 'Lost';
   const isDamagedReturn = requestedQuality === 'Damaged';
   const isNonRestoring = isLost || isDamagedReturn;
   const returnedAt = new Date().toISOString();
+
+  const previousLogState = {
+    status: log.status,
+    returned_at: log.returned_at,
+    return_quality: log.return_quality,
+  };
 
   const { error: updateLogError } = await supabase
     .from('borrow_logs')
@@ -112,20 +168,10 @@ router.patch('/return/:logId', async (req, res) => {
     return res.status(400).json({ error: updateLogError.message });
   }
 
-  const { data: component, error: compError } = await supabase
-    .from('components')
-    .select('id, quantity, status')
-    .eq('id', log.component_id)
-    .single();
-
-  if (compError || !component) {
-    return res.status(404).json({ error: 'Component not found.' });
-  }
-
   const currentQty = Number(component.quantity) || 0;
   const borrowedQty = Number(log.quantity_borrowed) || 0;
 
-  // Lost and Damaged items stay out of available stock; Good and Fair return to stock
+  // Lost/Damaged = do not restore quantity, Good/Fair = restore quantity
   const updatedQuantity = isNonRestoring
     ? currentQty
     : currentQty + borrowedQty;
@@ -148,6 +194,11 @@ router.patch('/return/:logId', async (req, res) => {
     .single();
 
   if (updateCompError) {
+    await supabase
+      .from('borrow_logs')
+      .update(previousLogState)
+      .eq('id', logId);
+
     return res.status(400).json({ error: updateCompError.message });
   }
 
