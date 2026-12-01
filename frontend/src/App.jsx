@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Cpu, ClipboardCheck, ShieldCheck } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import Login from './pages/Login';
 import SignUp from './pages/SignUp';
+
+const USER_STORAGE_KEY = 'componenthub_user';
 
 const SHOWCASE_SLIDES = [
   {
@@ -25,14 +27,39 @@ const SHOWCASE_SLIDES = [
   },
 ];
 
+function getStoredUser() {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
-  const [user, setUser] = useState(null); // { id, email, full_name, role }
+  const [user, setUser] = useState(() => getStoredUser()); // { id, email, full_name, role }
   const [authView, setAuthView] = useState('login'); // 'login' | 'signup'
   const [activeSlide, setActiveSlide] = useState(0);
 
+  useEffect(() => {
+    try {
+      if (user) {
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+      } else {
+        localStorage.removeItem(USER_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
+  }, [user]);
+
   const handleAuthSuccess = (authPayload) => {
     const resolvedUser = authPayload?.user || authPayload;
-    setUser(resolvedUser);
+    if (resolvedUser && typeof resolvedUser === 'object') {
+      setUser(resolvedUser);
+    }
     setAuthView('login');
   };
 
