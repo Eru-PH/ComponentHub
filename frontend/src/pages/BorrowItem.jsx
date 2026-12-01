@@ -17,8 +17,7 @@ export default function BorrowItem({
   const [submitting, setSubmitting] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
-  const accountBorrowerName =
-    user?.borrower_identity || user?.full_name || user?.email || '';
+  const accountBorrowerName = user?.full_name || user?.email || '';
 
   const [borrowerName, setBorrowerName] = useState(accountBorrowerName);
   const [selectedItems, setSelectedItems] = useState({});
@@ -41,10 +40,36 @@ export default function BorrowItem({
 
   useEffect(() => {
     if (!user) return;
-    const resolvedName =
-      user?.borrower_identity || user?.full_name || user?.email || '';
+    const resolvedName = user?.full_name || user?.email || '';
     setBorrowerName((prev) => (!isAdmin ? resolvedName : prev || resolvedName));
   }, [user, isAdmin]);
+
+  // Prune selections if refreshed stock drops below selected quantity or becomes unavailable
+  useEffect(() => {
+    if (components.length === 0) return;
+
+    setSelectedItems((prev) => {
+      let changed = false;
+      const next = { ...prev };
+
+      for (const [id, qty] of Object.entries(next)) {
+        const comp = components.find((c) => String(c.id) === String(id));
+        const maxStock = Number(comp?.quantity) || 0;
+        const available =
+          comp && maxStock > 0 && String(comp.status || '').toLowerCase() !== 'destroyed';
+
+        if (!available) {
+          delete next[id];
+          changed = true;
+        } else if (qty > maxStock) {
+          next[id] = maxStock;
+          changed = true;
+        }
+      }
+
+      return changed ? next : prev;
+    });
+  }, [components]);
 
   const filteredComponents = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -62,9 +87,12 @@ export default function BorrowItem({
   }, [components, searchTerm]);
 
   const handleToggleCard = (item) => {
+    if (submitting) return;
     const id = String(item.id);
     const maxStock = Number(item.quantity) || 0;
-    if (maxStock <= 0 || item.status === 'Destroyed') return;
+    if (maxStock <= 0 || String(item.status || '').toLowerCase() === 'destroyed') {
+      return;
+    }
 
     setSelectedItems((prev) => {
       const next = { ...prev };
@@ -79,6 +107,7 @@ export default function BorrowItem({
 
   const handleAdjustQty = (e, item, delta) => {
     e.stopPropagation();
+    if (submitting) return;
     const id = String(item.id);
     const maxStock = Number(item.quantity) || 0;
 
@@ -87,7 +116,7 @@ export default function BorrowItem({
       const updated = current + delta;
       const next = { ...prev };
 
-      if (updated <= 0) {
+      if (updated <= 0 || maxStock <= 0) {
         delete next[id];
       } else {
         next[id] = Math.min(maxStock, updated);
@@ -101,10 +130,14 @@ export default function BorrowItem({
       .filter(([, qty]) => qty > 0)
       .map(([id, qty]) => {
         const comp = components.find((c) => String(c.id) === String(id));
+        const maxStock = Number(comp?.quantity) || 0;
+        const isDestroyed = String(comp?.status || '').toLowerCase() === 'destroyed';
         return {
           component_id: id,
           name: comp?.name || id,
-          quantity_borrowed: qty,
+          quantity_borrowed: Number(qty),
+          maxStock,
+          isDestroyed,
         };
       });
   }, [selectedItems, components]);
@@ -117,6 +150,8 @@ export default function BorrowItem({
 
   const handleCheckoutSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+
     if (selectedEntries.length === 0) {
       alert('Please select at least one component from the catalog.');
       return;
@@ -126,14 +161,31 @@ export default function BorrowItem({
       ? accountBorrowerName
       : borrowerName.trim() || accountBorrowerName;
 
+    if (!finalBorrowerName) {
+      alert('Please enter a borrower name before checking out.');
+      return;
+    }
+
     setSubmitting(true);
     const succeededIds = [];
     const failedMessages = [];
 
     for (const entry of selectedEntries) {
+      if (entry.isDestroyed) {
+        failedMessages.push(`${entry.name}: Component is marked as destroyed.`);
+        continue;
+      }
+      if (entry.maxStock <= 0 || entry.quantity_borrowed > entry.maxStock) {
+        failedMessages.push(
+          `${entry.name}: Requested ${entry.quantity_borrowed}, but only ${entry.maxStock} available.`
+        );
+        continue;
+      }
+
       try {
         await borrowComponent({
           component_id: entry.component_id,
+          user_id: user?.id ?? null,
           borrower_name: finalBorrowerName,
           quantity_borrowed: entry.quantity_borrowed,
         });
@@ -244,7 +296,9 @@ export default function BorrowItem({
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {filteredComponents.map((item) => {
                 const maxStock = Number(item.quantity) || 0;
-                const canBorrow = maxStock > 0 && item.status !== 'Destroyed';
+                const canBorrow =
+                  maxStock > 0 &&
+                  String(item.status || '').toLowerCase() !== 'destroyed';
                 const qty = selectedItems[String(item.id)] || 0;
                 const isSelected = qty > 0;
 
@@ -296,7 +350,7 @@ export default function BorrowItem({
                               : 'bg-red-950/70 text-red-300 border border-red-800/60'
                           }`}
                         >
-                          Stock: {item.quantity}
+                          Stock: {maxStock}
                         </span>
                         <span className="text-xs text-neutral-400">
                           {item.status}
@@ -310,9 +364,10 @@ export default function BorrowItem({
                         >
                           <button
                             type="button"
+                            disabled={submitting}
                             onClick={(e) => handleAdjustQty(e, item, -1)}
                             aria-label="Decrease quantity"
-                            className="px-2 py-1 text-neutral-200 hover:bg-neutral-800 hover:text-white transition"
+                            className="px-2 py-1 text-neutral-200 hover:bg-neutral-800 hover:text-white disabled:opacity-30 transition"
                           >
                             <Minus size={13} />
                           </button>
@@ -321,7 +376,7 @@ export default function BorrowItem({
                           </span>
                           <button
                             type="button"
-                            disabled={qty >= maxStock}
+                            disabled={submitting || qty >= maxStock}
                             onClick={(e) => handleAdjustQty(e, item, 1)}
                             aria-label="Increase quantity"
                             className="px-2 py-1 text-neutral-200 hover:bg-neutral-800 hover:text-white disabled:opacity-30 transition"
@@ -360,8 +415,9 @@ export default function BorrowItem({
               {selectedEntries.length > 0 && (
                 <button
                   type="button"
+                  disabled={submitting}
                   onClick={() => setSelectedItems({})}
-                  className="px-3 py-2 rounded border border-neutral-700 text-xs text-neutral-300 hover:text-white hover:border-neutral-500 transition"
+                  className="px-3 py-2 rounded border border-neutral-700 text-xs text-neutral-300 hover:text-white hover:border-neutral-500 disabled:opacity-40 transition"
                 >
                   Clear ({selectedEntries.length})
                 </button>

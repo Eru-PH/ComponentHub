@@ -16,6 +16,8 @@ const getLogState = (log) => {
   return 'borrowed';
 };
 
+const normalizeValue = (val) => String(val || '').trim().toLowerCase();
+
 export default function BorrowHistory({
   user,
   isAdmin,
@@ -51,22 +53,29 @@ export default function BorrowHistory({
   }, []);
 
   const visibleBorrowLogs = useMemo(() => {
+    if (!user) return [];
+
     const allowedBorrowers = [
-      user?.borrower_identity,
       user?.borrower_key,
       user?.full_name,
       user?.email,
     ]
-      .filter(Boolean)
-      .map((val) => String(val).trim().toLowerCase());
-
-    if (allowedBorrowers.length === 0) {
-      return [];
-    }
+      .map(normalizeValue)
+      .filter(Boolean);
 
     return borrowLogs.filter((log) => {
-      const logBorrower = (log.borrower_name || '').trim().toLowerCase();
-      return allowedBorrowers.includes(logBorrower);
+      if (log.user_id != null && user?.id != null) {
+        if (String(log.user_id) === String(user.id)) {
+          return true;
+        }
+      }
+
+      if (allowedBorrowers.length === 0) {
+        return false;
+      }
+
+      const logBorrower = normalizeValue(log.borrower_name);
+      return logBorrower && allowedBorrowers.includes(logBorrower);
     });
   }, [borrowLogs, user]);
 
