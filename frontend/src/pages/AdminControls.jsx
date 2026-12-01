@@ -1,13 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ShieldCheck, Search, Download } from 'lucide-react';
-import {
-  getComponents,
-  getBorrowLogs,
-  createComponent,
-  deleteComponent,
-  addComponent,
-  exportBorrowLogsCsv,
-} from '../services/api';
+import { getComponents, getBorrowLogs, createComponent, deleteComponent, addComponentStock, exportBorrowLogsCsv, } from '../services/api';
 import { isLostLog } from '../utils/logHelpers';
 import Navbar from '../components/Navbar';
 import TopWidgets from '../components/TopWidgets';
@@ -150,7 +143,7 @@ export default function AdminControls({
 
   const handleAddStock = async (id, amount) => {
     setUpdatingId(id);
-    await runAction(() => addComponent(id, amount), 'Error adding stock');
+    await runAction(() => addComponentStock(id, amount), 'Error adding stock');
     setUpdatingId(null);
   };
 
