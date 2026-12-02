@@ -1,5 +1,6 @@
 const express = require('express');
 const supabase = require('../config/supabase');
+const { verifyToken, requireAdmin } = require('../middleware/verifyToken');
 
 const router = express.Router();
 
@@ -13,7 +14,7 @@ router.get('/', async (req, res) => {
   res.json(data);
 });
 
-router.post('/', async (req, res) => {
+router.post('/', verifyToken, requireAdmin, async (req, res) => {
   const { name, category, quantity, status } = req.body;
 
   if (!name || !category) {
@@ -44,7 +45,7 @@ router.post('/', async (req, res) => {
 });
 
 // Add or adjust stock for a component (Admin Controls)
-router.patch('/:id/stock', async (req, res) => {
+router.patch('/:id/stock', verifyToken, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const amountToAdd = Number(req.body?.amount);
 
@@ -94,7 +95,7 @@ router.patch('/:id/stock', async (req, res) => {
 });
 
 // Delete component (Admin Controls)
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', verifyToken, requireAdmin, async (req, res) => {
   const { id } = req.params;
 
   const { data: existingLogs, error: logCheckError } = await supabase

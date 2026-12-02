@@ -1,10 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Cpu, ClipboardCheck, ShieldCheck } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
 import Login from './pages/Login';
 import SignUp from './pages/SignUp';
 
 const USER_STORAGE_KEY = 'componenthub_user';
+const TOKEN_STORAGE_KEY = 'componenthub_token';
 
 const SHOWCASE_SLIDES = [
   {
@@ -38,38 +39,65 @@ function getStoredUser() {
   }
 }
 
+function getStoredToken() {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function App() {
-  const [user, setUser] = useState(() => getStoredUser()); // { id, email, full_name, role }
+  const [user, setUser] = useState(() => {
+    const storedUser = getStoredUser();
+    const storedToken = getStoredToken();
+    return storedUser && storedToken ? storedUser : null;
+  });
+  const [token, setToken] = useState(() => getStoredToken());
   const [authView, setAuthView] = useState('login'); // 'login' | 'signup'
   const [activeSlide, setActiveSlide] = useState(0);
 
   useEffect(() => {
     try {
-      if (user) {
+      if (user && token) {
         localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
       } else {
         localStorage.removeItem(USER_STORAGE_KEY);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
       }
     } catch {
       // Ignore storage quota or private-mode errors
     }
-  }, [user]);
+  }, [user, token]);
+
+  const handleLogout = useCallback(() => {
+    setUser(null);
+    setToken('');
+    setAuthView('login');
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => handleLogout();
+    window.addEventListener('auth:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
+  }, [handleLogout]);
 
   const handleAuthSuccess = (authPayload) => {
     const resolvedUser = authPayload?.user || authPayload;
+    const resolvedToken = authPayload?.token || '';
+
     if (resolvedUser && typeof resolvedUser === 'object') {
       setUser(resolvedUser);
+    }
+    if (resolvedToken) {
+      setToken(resolvedToken);
     }
     setAuthView('login');
   };
 
-  const handleLogout = () => {
-    setUser(null);
-    setAuthView('login');
-  };
-
-  if (user) {
-    return <Dashboard user={user} onLogout={handleLogout} />;
+  if (user && token) {
+    return <Dashboard user={user} token={token} onLogout={handleLogout} />;
   }
 
   const currentSlide = SHOWCASE_SLIDES[activeSlide];

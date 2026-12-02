@@ -1,7 +1,26 @@
 const express = require('express');
+const jwt = require('jsonwebtoken');
 const supabase = require('../config/supabase');
 
 const router = express.Router();
+
+function signUserToken(user) {
+  const secret = process.env.SUPABASE_SECRETS_KEY;
+  if (!secret) {
+    throw new Error('SUPABASE_SECRET_KEY is not configured on the server.');
+  }
+
+  return jwt.sign(
+    {
+      id: user.id,
+      email: user.email,
+      full_name: user.full_name,
+      role: user.role,
+    },
+    secret,
+    { expiresIn: '5h' }
+  );
+}
 
 // Login route for existing accounts
 router.post('/login', async (req, res) => {
@@ -25,7 +44,12 @@ router.post('/login', async (req, res) => {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
-  res.json({ user });
+  try {
+    const token = signUserToken(user);
+    return res.json({ user, token });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 // Student registration route
@@ -93,7 +117,12 @@ router.post('/register', async (req, res) => {
       .json({ error: insertError.message || 'Failed to register account.' });
   }
 
-  res.status(201).json({ user: createdUser });
+  try {
+    const token = signUserToken(createdUser);
+    return res.status(201).json({ user: createdUser, token });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
 });
 
 module.exports = router;
