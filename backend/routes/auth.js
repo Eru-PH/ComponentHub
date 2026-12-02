@@ -17,7 +17,7 @@ router.post('/login', async (req, res) => {
   const { data: user, error } = await supabase
     .from('user_accounts')
     .select('id, email, full_name, role, borrower_key')
-    .eq('email', email)
+    .ilike('email', email)
     .eq('password', password)
     .single();
 
@@ -33,7 +33,7 @@ router.post('/register', async (req, res) => {
   const fullName = String(req.body?.full_name || '').trim();
   const email = String(req.body?.email || '').trim().toLowerCase();
   const password = String(req.body?.password || '');
-  const borrowerKey = String(req.body?.borrower_key || '').trim() || null;
+  const borrowerKey = String(req.body?.borrower_key || '').trim();
 
   if (!fullName || !email || !password) {
     return res
@@ -50,7 +50,7 @@ router.post('/register', async (req, res) => {
   const { data: existingUser, error: lookupError } = await supabase
     .from('user_accounts')
     .select('id')
-    .eq('email', email)
+    .ilike('email', email)
     .maybeSingle();
 
   if (lookupError) {
@@ -65,21 +65,29 @@ router.post('/register', async (req, res) => {
       .json({ error: 'An account with this email already exists.' });
   }
 
+  const newAccount = {
+    full_name: fullName,
+    email,
+    password,
+    role: 'student',
+  };
+
+  if (borrowerKey) {
+    newAccount.borrower_key = borrowerKey;
+  }
+
   const { data: createdUser, error: insertError } = await supabase
     .from('user_accounts')
-    .insert([
-      {
-        full_name: fullName,
-        email,
-        password,
-        borrower_key: borrowerKey,
-        role: 'student',
-      },
-    ])
+    .insert([newAccount])
     .select('id, email, full_name, role, borrower_key')
     .single();
 
   if (insertError) {
+    if (insertError.code === '23505') {
+      return res
+        .status(409)
+        .json({ error: 'An account with this email already exists.' });
+    }
     return res
       .status(500)
       .json({ error: insertError.message || 'Failed to register account.' });

@@ -43,7 +43,7 @@ router.post('/', async (req, res) => {
   res.status(201).json(data[0]);
 });
 
-// Add stock to a component (Admin Controls)
+// Add or adjust stock for a component (Admin Controls)
 router.patch('/:id/stock', async (req, res) => {
   const { id } = req.params;
   const amountToAdd = Number(req.body?.amount);
@@ -64,8 +64,20 @@ router.patch('/:id/stock', async (req, res) => {
     return res.status(404).json({ error: 'Component not found.' });
   }
 
-  const newQuantity = Math.max(0, (Number(comp.quantity) || 0) + amountToAdd);
-  const nextStatus = newQuantity > 0 ? 'Available' : 'Borrowed Out';
+  const currentQty = Number(comp.quantity) || 0;
+  const newQuantity = Math.max(0, currentQty + amountToAdd);
+  const isDestroyed = String(comp.status || '').toLowerCase() === 'destroyed';
+
+  let nextStatus = comp.status || 'Available';
+  if (!isDestroyed) {
+    if (newQuantity > 0) {
+      nextStatus = 'Available';
+    } else if (comp.status === 'Borrowed Out') {
+      nextStatus = 'Borrowed Out';
+    } else {
+      nextStatus = 'Out of Stock';
+    }
+  }
 
   const { data: updated, error: updateError } = await supabase
     .from('components')
