@@ -2,8 +2,6 @@
 
 A tracking web-based system/application for electronics borrowing, logging, and inventory for managing lab hardware checkouts, returns, and condition tracking.
 
-**Live Demo:** [https://your-componenthub.vercel.app](https://your-componenthub.vercel.app)
-
 ## Current Features
 - Role Based Access Control (RBAC): Separate webpages for Admin (Restocking, Borrowing log view, CSV exports) and Students (Component Borrowing & Browsing, and Personal Return Tracking).
 - Authentication & Security: JWT-based authentication (5-hour expiration) with `bcryptjs` password hashing on registration and login, protected routes, and `CLIENT_ORIGIN` CORS allowlisting.
