@@ -23,6 +23,7 @@ export default function ReturnItem({
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedComponentFilter, setSelectedComponentFilter] = useState('ALL');
   const [qualityByLogId, setQualityByLogId] = useState({});
+  const [qtyByLogId, setQtyByLogId] = useState({});
 
   const fetchLogs = async () => {
     try {
@@ -156,6 +157,15 @@ export default function ReturnItem({
     ]
   );
 
+  const getReturnQty = (log) => {
+    const maxQty = Number(log.quantity_borrowed) || 1;
+    const raw = qtyByLogId[log.id];
+    if (raw === undefined || raw === '') return maxQty;
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed)) return maxQty;
+    return Math.min(Math.max(parsed, 1), maxQty);
+  };
+
   const handleQualityChange = (logId, value) => {
     setQualityByLogId((prev) => ({
       ...prev,
@@ -163,15 +173,48 @@ export default function ReturnItem({
     }));
   };
 
-  const handleReturn = async (logId) => {
-    const chosenQuality = qualityByLogId[logId] || 'Good';
+  const handleQtyChange = (logId, maxQty, value) => {
+    if (value === '') {
+      setQtyByLogId((prev) => ({ ...prev, [logId]: '' }));
+      return;
+    }
+    const parsed = Math.floor(Number(value));
+    if (Number.isNaN(parsed)) return;
+    const clamped = Math.min(Math.max(parsed, 1), maxQty);
+    setQtyByLogId((prev) => ({ ...prev, [logId]: clamped }));
+  };
+
+  const clearLogDraftState = (logId) => {
+    setQtyByLogId((prev) => {
+      const next = { ...prev };
+      delete next[logId];
+      return next;
+    });
+    setQualityByLogId((prev) => {
+      const next = { ...prev };
+      delete next[logId];
+      return next;
+    });
+  };
+
+  const handleReturn = async (log) => {
+    const chosenQuality = qualityByLogId[log.id] || 'Good';
+    const maxQty = Number(log.quantity_borrowed) || 1;
+    const qtyToReturn = getReturnQty(log);
+
+    if (qtyToReturn < 1 || qtyToReturn > maxQty) {
+      alert(`Please enter a return quantity between 1 and ${maxQty}.`);
+      return;
+    }
 
     try {
-      setReturningId(logId);
-      await returnComponent(logId, chosenQuality);
+      setReturningId(log.id);
+      const res = await returnComponent(log.id, chosenQuality, qtyToReturn);
       alert(
-        `Item returned with quality "${chosenQuality}" and inventory updated!`
+        res.data?.message ||
+          `Returned ${qtyToReturn} item(s) with quality "${chosenQuality}" and inventory updated!`
       );
+      clearLogDraftState(log.id);
       await fetchLogs();
     } catch (err) {
       alert(
@@ -184,15 +227,22 @@ export default function ReturnItem({
 
   const handleMarkLost = async (log) => {
     const itemName = log.components?.name || log.component_id;
+    const maxQty = Number(log.quantity_borrowed) || 1;
+    const qtyToMarkLost = getReturnQty(log);
+
     const confirmed = window.confirm(
-      `Mark "${itemName}" (Qty: ${log.quantity_borrowed}) borrowed by ${log.borrower_name} as LOST?`
+      `Mark ${qtyToMarkLost} of ${maxQty} "${itemName}" borrowed by ${log.borrower_name} as LOST?`
     );
     if (!confirmed) return;
 
     try {
       setReturningId(log.id);
-      await returnComponent(log.id, 'Lost');
-      alert(`Item "${itemName}" has been marked as Lost.`);
+      const res = await returnComponent(log.id, 'Lost', qtyToMarkLost);
+      alert(
+        res.data?.message ||
+          `Marked ${qtyToMarkLost} of "${itemName}" as Lost.`
+      );
+      clearLogDraftState(log.id);
       await fetchLogs();
     } catch (err) {
       alert(
@@ -315,12 +365,14 @@ export default function ReturnItem({
                     <th className="p-3">Borrower</th>
                     <th className="p-3">Component</th>
                     <th className="p-3">Qty</th>
+                    <th className="p-3">Return Qty</th>
                     {!isAdmin && <th className="p-3">Return Quality</th>}
                     <th className="p-3">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-800/80">
                   {activeBorrows.map((log) => {
+                    const maxQty = Number(log.quantity_borrowed) || 1;
                     const currentQuality = qualityByLogId[log.id] || 'Good';
 
                     return (
@@ -338,7 +390,22 @@ export default function ReturnItem({
                           {log.components?.name || log.component_id}
                         </td>
                         <td className="p-3 font-semibold text-neutral-100">
-                          {log.quantity_borrowed}
+                          {maxQty}
+                        </td>
+                        <td className="p-3">
+                          <input
+                            type="number"
+                            min={1}
+                            max={maxQty}
+                            aria-label={`Return quantity for ${
+                              log.components?.name || log.id
+                            }`}
+                            value={qtyByLogId[log.id] ?? maxQty}
+                            onChange={(e) =>
+                              handleQtyChange(log.id, maxQty, e.target.value)
+                            }
+                            className="w-20 bg-[#141414] border border-neutral-700 rounded px-2 py-1.5 text-xs text-neutral-100 focus:outline-none focus:border-emerald-500"
+                          />
                         </td>
 
                         {!isAdmin && (
@@ -378,7 +445,7 @@ export default function ReturnItem({
                             <button
                               type="button"
                               disabled={returningId === log.id}
-                              onClick={() => handleReturn(log.id)}
+                              onClick={() => handleReturn(log)}
                               className="bg-emerald-600 hover:bg-emerald-500 text-white px-3.5 py-1.5 rounded text-xs font-semibold disabled:opacity-60 transition"
                             >
                               {returningId === log.id

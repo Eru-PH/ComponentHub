@@ -107,10 +107,11 @@ router.post('/borrow', async (req, res) => {
   }
 });
 
-// Return Item (Check-in) or Mark as Lost with return_quality
+// Return Item (Check-in) or Mark as Lost with return_quality & optional return_quantity
 router.patch('/return/:logId', async (req, res) => {
   const { logId } = req.params;
   const requestedQuality = req.body?.return_quality || 'Good';
+  const rawReturnQty = req.body?.return_quantity;
 
   if (!ALLOWED_RETURN_QUALITIES.includes(requestedQuality)) {
     return res.status(400).json({
@@ -134,6 +135,26 @@ router.patch('/return/:logId', async (req, res) => {
       .json({ error: 'Item has already been returned or marked as lost.' });
   }
 
+  const borrowedQty = Number(log.quantity_borrowed) || 0;
+  if (borrowedQty <= 0) {
+    return res.status(400).json({ error: 'Invalid borrowed quantity on log.' });
+  }
+
+  const returnQty =
+    rawReturnQty === undefined || rawReturnQty === null || rawReturnQty === ''
+      ? borrowedQty
+      : Number(rawReturnQty);
+
+  if (
+    !Number.isInteger(returnQty) ||
+    returnQty <= 0 ||
+    returnQty > borrowedQty
+  ) {
+    return res.status(400).json({
+      error: `return_quantity must be a whole number between 1 and ${borrowedQty}.`,
+    });
+  }
+
   const { data: component, error: compError } = await supabase
     .from('components')
     .select('id, quantity, status')
@@ -144,37 +165,91 @@ router.patch('/return/:logId', async (req, res) => {
     return res.status(404).json({ error: 'Component not found.' });
   }
 
+  const isPartial = returnQty < borrowedQty;
+  const remainingQty = borrowedQty - returnQty;
   const isLost = requestedQuality === 'Lost';
   const isDamagedReturn = requestedQuality === 'Damaged';
   const isNonRestoring = isLost || isDamagedReturn;
   const returnedAt = new Date().toISOString();
 
   const previousLogState = {
+    quantity_borrowed: log.quantity_borrowed,
     status: log.status,
     returned_at: log.returned_at,
     return_quality: log.return_quality,
   };
 
-  const { error: updateLogError } = await supabase
-    .from('borrow_logs')
-    .update({
+  let createdCompletedLogId = null;
+
+  if (isPartial) {
+    const { error: updateRemainingError } = await supabase
+      .from('borrow_logs')
+      .update({
+        quantity_borrowed: remainingQty,
+        status: 'Borrowed',
+      })
+      .eq('id', logId);
+
+    if (updateRemainingError) {
+      return res.status(400).json({ error: updateRemainingError.message });
+    }
+
+    const completedPayload = {
+      component_id: log.component_id,
+      borrower_name: log.borrower_name,
+      quantity_borrowed: returnQty,
       status: isLost ? 'Lost' : 'Returned',
       returned_at: returnedAt,
       return_quality: requestedQuality,
-    })
-    .eq('id', logId);
+      borrowed_at: log.borrowed_at,
+    };
 
-  if (updateLogError) {
-    return res.status(400).json({ error: updateLogError.message });
+    if (log.user_id != null) {
+      completedPayload.user_id = log.user_id;
+    }
+
+    const { data: insertedCompleted, error: insertCompletedError } =
+      await supabase
+        .from('borrow_logs')
+        .insert([completedPayload])
+        .select('id')
+        .single();
+
+    if (insertCompletedError || !insertedCompleted) {
+      await supabase
+        .from('borrow_logs')
+        .update(previousLogState)
+        .eq('id', logId);
+
+      return res.status(400).json({
+        error:
+          insertCompletedError?.message ||
+          'Failed to record partial return log.',
+      });
+    }
+
+    createdCompletedLogId = insertedCompleted.id;
+  } else {
+    const { error: updateLogError } = await supabase
+      .from('borrow_logs')
+      .update({
+        status: isLost ? 'Lost' : 'Returned',
+        returned_at: returnedAt,
+        return_quality: requestedQuality,
+      })
+      .eq('id', logId);
+
+    if (updateLogError) {
+      return res.status(400).json({ error: updateLogError.message });
+    }
   }
 
   const currentQty = Number(component.quantity) || 0;
-  const borrowedQty = Number(log.quantity_borrowed) || 0;
 
-  // Lost/Damaged = do not restore quantity, Good/Fair = restore quantity
+  // Lost/Damaged = do not restore quantity, Good/Fair = restore only returned quantity
   const updatedQuantity = isNonRestoring
     ? currentQty
-    : currentQty + borrowedQty;
+    : currentQty + returnQty;
 
   const nextStatus =
     isDamagedReturn && updatedQuantity === 0
@@ -194,6 +269,9 @@ router.patch('/return/:logId', async (req, res) => {
     .single();
 
   if (updateCompError) {
+    if (createdCompletedLogId) {
+      await supabase.from('borrow_logs').delete().eq('id', createdCompletedLogId);
+    }
     await supabase
       .from('borrow_logs')
       .update(previousLogState)
@@ -202,10 +280,14 @@ router.patch('/return/:logId', async (req, res) => {
     return res.status(400).json({ error: updateCompError.message });
   }
 
-  res.json({
+  return res.json({
     message: isLost
-      ? 'Item marked as lost successfully.'
-      : 'Item returned successfully.',
+      ? `Marked ${returnQty} of ${borrowedQty} as lost successfully.`
+      : isPartial
+        ? `Returned ${returnQty} of ${borrowedQty} successfully (${remainingQty} still borrowed).`
+        : 'Item returned successfully.',
+    returned_quantity: returnQty,
+    remaining_quantity: isPartial ? remainingQty : 0,
     returned_at: returnedAt,
     return_quality: requestedQuality,
     component: updatedComponent,

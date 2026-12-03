@@ -28,7 +28,9 @@ api.interceptors.response.use(
     if (error.response?.status === 401) {
       const requestUrl = String(error.config?.url || '');
       const isAuthAttempt =
-        requestUrl.includes('/api/login') || requestUrl.includes('/api/register');
+        requestUrl.includes('/api/login') ||
+        requestUrl.includes('/api/register') ||
+        requestUrl.includes('/api/forgot-password');
 
       if (!isAuthAttempt) {
         localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -40,9 +42,13 @@ api.interceptors.response.use(
   }
 );
 
-// Registration/Login Endpoints
+// Registration/Login & Student Password Reset Endpoints
 export const loginUser = (credentials) => api.post('/api/login', credentials);
 export const registerUser = (payload) => api.post('/api/register', payload);
+export const verifyStudentPasswordReset = (payload) =>
+  api.post('/api/forgot-password/verify', payload);
+export const resetStudentPassword = (payload) =>
+  api.post('/api/forgot-password/reset', payload);
 
 // Inventory endpoints
 export const getComponents = () => api.get('/api/components');
@@ -57,8 +63,17 @@ export const deleteComponent = (id) => api.delete(`/api/components/${id}`);
 // Borrow & return endpoints
 export const borrowComponent = (borrowData) => api.post('/api/borrow', borrowData);
 export const getBorrowLogs = () => api.get('/api/borrow-logs');
-export const returnComponent = (logId, return_quality = 'Good') =>
-  api.patch(`/api/return/${logId}`, { return_quality });
+export const returnComponent = (
+  logId,
+  return_quality = 'Good',
+  return_quantity = null
+) => {
+  const payload = { return_quality };
+  if (return_quantity !== null && return_quantity !== undefined) {
+    payload.return_quantity = return_quantity;
+  }
+  return api.patch(`/api/return/${logId}`, payload);
+};
 
 // CSV export
 export const getExportLogsUrl = () => `${api.defaults.baseURL}/api/logs/export`;
