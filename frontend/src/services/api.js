@@ -3,8 +3,11 @@ import axios from 'axios';
 const TOKEN_STORAGE_KEY = 'componenthub_token';
 const USER_STORAGE_KEY = 'componenthub_user';
 
+const rawApiUrl = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const normalizedBaseUrl = rawApiUrl.replace(/\/+$/, '');
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000',
+  baseURL: normalizedBaseUrl,
 });
 
 api.interceptors.request.use(
