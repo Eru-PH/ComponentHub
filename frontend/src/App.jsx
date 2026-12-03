@@ -5,7 +5,7 @@ import Login from './pages/Login';
 import SignUp from './pages/SignUp';
 
 const USER_STORAGE_KEY = 'componenthub_user';
-const TOKEN_STORAGE_KEY = 'componenthub_token';
+const TOKEN_STORAGE_KEY = 'token';
 
 const SHOWCASE_SLIDES = [
   {

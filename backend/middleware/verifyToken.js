@@ -10,7 +10,7 @@ function verifyToken(req, res, next) {
       .json({ error: 'Missing or invalid authorization token.' });
   }
 
-  const secret = process.env.SUPABASE_SECRET_KEY;
+  const secret = process.env.SUPABASE_SECRETS_KEY;
   if (!secret) {
     return res
       .status(500)

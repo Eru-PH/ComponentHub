@@ -1,8 +1,14 @@
 const express = require('express');
 const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
 const supabase = require('../config/supabase');
 
 const router = express.Router();
+const SALT_ROUNDS = 10;
+
+function isBcryptHash(value) {
+  return typeof value === 'string' && /^\$2[aby]\$\d{2}\$/.test(value);
+}
 
 function signUserToken(user) {
   const secret = process.env.SUPABASE_SECRETS_KEY;
@@ -35,18 +41,37 @@ router.post('/login', async (req, res) => {
 
   const { data: user, error } = await supabase
     .from('user_accounts')
-    .select('id, email, full_name, role, borrower_key')
+    .select('id, email, full_name, role, borrower_key, password')
     .ilike('email', email)
-    .eq('password', password)
     .single();
 
-  if (error || !user) {
+  if (error || !user || !user.password) {
     return res.status(401).json({ error: 'Invalid email or password.' });
   }
 
+  let passwordMatches = false;
+
+  if (isBcryptHash(user.password)) {
+    passwordMatches = await bcrypt.compare(password, user.password);
+  } else if (user.password === password) {
+    // Seamless upgrade for any pre-existing plaintext test accounts
+    passwordMatches = true;
+    const upgradedHash = await bcrypt.hash(password, SALT_ROUNDS);
+    await supabase
+      .from('user_accounts')
+      .update({ password: upgradedHash })
+      .eq('id', user.id);
+  }
+
+  if (!passwordMatches) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  const { password: _, ...safeUser } = user;
+
   try {
-    const token = signUserToken(user);
-    return res.json({ user, token });
+    const token = signUserToken(safeUser);
+    return res.json({ user: safeUser, token });
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -89,10 +114,12 @@ router.post('/register', async (req, res) => {
       .json({ error: 'An account with this email already exists.' });
   }
 
+  const hashedPassword = await bcrypt.hash(password, SALT_ROUNDS);
+
   const newAccount = {
     full_name: fullName,
     email,
-    password,
+    password: hashedPassword,
     role: 'student',
   };
 
