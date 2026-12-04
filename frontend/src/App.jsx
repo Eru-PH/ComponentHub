@@ -5,7 +5,7 @@ import Login from './pages/Login';
 import SignUp from './pages/SignUp';
 
 const USER_STORAGE_KEY = 'componenthub_user';
-const TOKEN_STORAGE_KEY = 'token';
+const TOKEN_STORAGE_KEY = 'componenthub_token';
 
 const SHOWCASE_SLIDES = [
   {
@@ -30,7 +30,7 @@ const SHOWCASE_SLIDES = [
 
 function getStoredUser() {
   try {
-    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    const raw = sessionStorage.getItem(USER_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : null;
@@ -41,7 +41,7 @@ function getStoredUser() {
 
 function getStoredToken() {
   try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY) || '';
+    return sessionStorage.getItem(TOKEN_STORAGE_KEY) || '';
   } catch {
     return '';
   }
@@ -60,18 +60,24 @@ export default function App() {
   useEffect(() => {
     try {
       if (user && token) {
-        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-        localStorage.setItem(TOKEN_STORAGE_KEY, token);
+        sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
       } else {
-        localStorage.removeItem(USER_STORAGE_KEY);
-        localStorage.removeItem(TOKEN_STORAGE_KEY);
+        sessionStorage.removeItem(USER_STORAGE_KEY);
+        sessionStorage.removeItem(TOKEN_STORAGE_KEY);
       }
     } catch {
-      // Ignore storage quota or private-mode errors
+      
     }
   }, [user, token]);
 
   const handleLogout = useCallback(() => {
+    try {
+      sessionStorage.removeItem(USER_STORAGE_KEY);
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
     setUser(null);
     setToken('');
     setAuthView('login');
@@ -87,10 +93,14 @@ export default function App() {
     const resolvedUser = authPayload?.user || authPayload;
     const resolvedToken = authPayload?.token || '';
 
-    if (resolvedUser && typeof resolvedUser === 'object') {
+    if (resolvedUser && resolvedToken && typeof resolvedUser === 'object') {
+      try {
+        sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(resolvedUser));
+        sessionStorage.setItem(TOKEN_STORAGE_KEY, resolvedToken);
+      } catch {
+        // Ignore storage errors
+      }
       setUser(resolvedUser);
-    }
-    if (resolvedToken) {
       setToken(resolvedToken);
     }
     setAuthView('login');
